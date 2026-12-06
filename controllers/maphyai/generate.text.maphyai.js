@@ -1,51 +1,86 @@
+import jwt from "jsonwebtoken";
+import { userModel } from "../../models/user.model.js";
 import { generateText } from "../../services/ai/aiservice.js";
-import checkUserAuthentication from "../../utils/auth/user.auth.js";
+
+// Optional authentication.
+// Guests can use public AI features.
+// Verified users can access their account-specific AI tools.
+const getOptionalUser = async (req) => {
+  const token = req.cookies?.user_token;
+
+  if (!token) {
+    return null;
+  }
+
+  const jwtSecret = process.env.JWT_SECRET;
+
+  if (!jwtSecret) {
+    throw new Error("JWT_SECRET is not configured");
+  }
+
+  let payload;
+
+  try {
+    payload = jwt.verify(token, jwtSecret);
+  } catch (error) {
+    // Invalid or expired tokens are treated as guests.
+    if (
+      error.name === "JsonWebTokenError" ||
+      error.name === "TokenExpiredError" ||
+      error.name === "NotBeforeError"
+    ) {
+      return null;
+    }
+
+    throw error;
+  }
+
+  if (!payload || typeof payload !== "object" || !payload.userId) {
+    return null;
+  }
+
+  // Only a verified token can identify the user.
+  return await userModel.findOne({ userId: payload.userId }).lean();
+};
 
 export const testAI = async (req, res) => {
   try {
-    // 1. Validate prompt
     const { prompt, prevMessages = [] } = req.body ?? {};
 
-    if (!prompt || typeof prompt !== "string" || !prompt.trim()) {
+    // 1. Validate prompt
+    if (typeof prompt !== "string" || !prompt.trim()) {
       return res.status(400).json({
         message: "Prompt cannot be empty",
         success: false,
       });
     }
 
-    // 2. Authenticate BEFORE streaming
-    const user = await checkUserAuthentication(req, res);
+    // 2. Optional authentication
+    // Returns null when the visitor is not logged in.
+    const user = await getOptionalUser(req);
 
-    // The authentication helper may have sent a response.
-    if (res.headersSent || res.writableEnded) {
-      return;
-    }
-
-    // if (!user) {
-    //   return res.status(401).json({
-    //     message: "Unauthorized",
-    //     success: false,
-    //   });
-    // }
-
-    // 3. Configure streaming headers
+    // 3. Configure streaming
     res.status(200);
+
     res.setHeader("Content-Type", "text/plain; charset=utf-8");
+
     res.setHeader("Cache-Control", "no-cache");
-    res.setHeader("Connection", "keep-alive");
+    res.setHeader("X-Content-Type-Options", "nosniff");
 
     if (typeof res.flushHeaders === "function") {
       res.flushHeaders();
     }
 
     // 4. Generate AI response
+    // user = null for guests
+    // user = verified account for logged-in users
     const stream = generateText({
       prompt: prompt.trim(),
       prevMessages: Array.isArray(prevMessages) ? prevMessages : [],
       user,
     });
 
-    // 5. Stream the response
+    // 5. Stream response
     for await (const chunk of stream) {
       if (res.destroyed || res.writableEnded) {
         break;
@@ -54,16 +89,15 @@ export const testAI = async (req, res) => {
       res.write(chunk);
     }
 
-    // 6. Finish response
-    if (!res.writableEnded && !res.destroyed) {
+    // 6. End response
+    if (!res.destroyed && !res.writableEnded) {
       res.end();
     }
   } catch (error) {
     console.error("Error in testAI controller:", error);
 
-    // Never send JSON after streaming has started.
     if (res.headersSent) {
-      if (!res.writableEnded && !res.destroyed) {
+      if (!res.destroyed && !res.writableEnded) {
         res.end();
       }
       return;
