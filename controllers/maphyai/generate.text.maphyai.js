@@ -21,12 +21,12 @@ export const testAI = async (req, res) => {
       return;
     }
 
-    if (!user) {
-      return res.status(401).json({
-        message: "Unauthorized",
-        success: false,
-      });
-    }
+    // if (!user) {
+    //   return res.status(401).json({
+    //     message: "Unauthorized",
+    //     success: false,
+    //   });
+    // }
 
     // 3. Configure streaming headers
     res.status(200);

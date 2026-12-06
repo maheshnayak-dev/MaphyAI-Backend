@@ -6,6 +6,7 @@ export const userLogout = async (req, res) => {
         httpOnly: true,
         secure: process.env.NODE_ENV === "production",
         sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+        path: "/",
       })
       .json({
         success: true,
