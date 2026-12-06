@@ -5,7 +5,8 @@ export const adminLogout = async (req, res) => {
       .clearCookie("admin_token", {
         httpOnly: true,
         secure: process.env.NODE_ENV === "production",
-        sameSite: "strict",
+        sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+        path: "/",
       })
       .json({
         success: true,
